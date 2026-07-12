@@ -1,3 +1,7 @@
+import torch 
+import pettingzoo as pz
+
+
 class Agent:
     def __init__(self, agent_id):
         self.agent_id = agent_id
@@ -70,6 +74,7 @@ class Triangle_Environment:
         left_neighbour = self._find_active_opponents(current_index, left_id)
         right_neighbour = self._find_active_opponents(current_index, right_id)
 
+
         return current_agent_index, left_neighbour, right_neighbour
 
     def _find_active_opponents(self, shooter_id, initial_target_id):
@@ -86,15 +91,41 @@ class Triangle_Environment:
         return None
     
 
+
+
+class Square_Environment:
+    def __init__(self, agent_num):
+        self.agents = [Agent(agent_id=a) for a in range(agent_num)]
+        self.layout = {}
+        self.square_build(agent_num)
+
+    def square_build(self, agent_num):
+        pass
+    def _find_active_opponents(self, shooter_id, initial_target_id):
+        target = self.agents[initial_target_id]
+        if target.status:
+            return target
+
+        for offset in range(1, len(self.agents)):
+            check_id = (initial_target_id + offset) % len(self.agents)
+            if self.agents[check_id].status and check_id != shooter_id:
+                return self.agents[check_id]
+            
+        return None
+    
+    
+
 def test_environments():
+
+    print("Testing Triangle Environment with varying number of agents...\n")
     for run in range(5, 11): 
         print(f"\n=========================================")
-        print(f" Triangle Layout: N = {run} (Showing All Agents)")
+        print(f" Triangle Layout: N = {run}")
         print(f"=========================================")
         
         env = Triangle_Environment(run)
 
-        print("--- Initial Neighbor Configurations ---")
+        print("--- Initial Neighbors ---")
         for i in range(run):
             neighbors = env.get_neighbours(i)
             if neighbors[0] is not None: 
@@ -106,7 +137,6 @@ def test_environments():
         env.agents[1].eliminated()
         
      
-        print("--- Post-Death Neighbor Configurations ---")
         for i in range(run):
             neighbors = env.get_neighbours(i)
             if neighbors[0] is not None:
@@ -115,5 +145,9 @@ def test_environments():
                 l_id = left.agent_id if left else 'None'
                 r_id = right.agent_id if right else 'None'
                 print(f"  Agent {i} -> Left Opponent: Agent {l_id}, Right Opponent: Agent {r_id}")
+
+
+
+    print("Testing Square Environment with varying number of agents...\n")
 
 test_environments()
