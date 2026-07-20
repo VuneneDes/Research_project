@@ -1,6 +1,6 @@
 import torch 
 import pettingzoo as pz
-
+import math
 
 class Agent:
     def __init__(self, agent_id):
@@ -23,7 +23,6 @@ class Triangle_Environment:
         self.triangle_build(agent_num)
 
     def triangle_build(self, agent_num):
-        print(agent_num)
         rows = []
         current_id = 0
         row_size = 1
@@ -100,8 +99,44 @@ class Square_Environment:
         self.square_build(agent_num)
 
     def square_build(self, agent_num):
-        pass
+        cols = math.ceil(math.sqrt(agent_num))
+        rows = []
+        current_id = 0
+      
+        while current_id < agent_num:
+            row = list(range(current_id, min(current_id + cols, agent_num)))
+            rows.append(row)
+            current_id += cols
+
+        for row in rows:
+            row_len = len(row)
+            for pos_index, agent_id in enumerate(row):
+                left_opponent = row[(pos_index - 1) % row_len]
+                right_opponent = row[(pos_index + 1) % row_len]
+                self.layout[agent_id] = (left_opponent, right_opponent)
+
+    def get_neighbours(self, current_index):
+        if not self.agents[current_index].status:
+            return None, None, None
+        
+        active_agents = [agent for agent in self.agents if agent.status]
+        num_agents = len(active_agents)
+
+        if num_agents <= 1:
+            return None, None, None
+
+        current_agent_index = active_agents.index(self.agents[current_index])
+
+        left_id, right_id = self.layout[current_index]
+
+        left_neighbour = self._find_active_opponents(current_index, left_id)
+        right_neighbour = self._find_active_opponents(current_index, right_id)
+
+
+        return current_agent_index, left_neighbour, right_neighbour
+
     def _find_active_opponents(self, shooter_id, initial_target_id):
+
         target = self.agents[initial_target_id]
         if target.status:
             return target
@@ -120,12 +155,12 @@ def test_environments():
     print("Testing Triangle Environment with varying number of agents...\n")
     for run in range(5, 11): 
         print(f"\n=========================================")
-        print(f" Triangle Layout: N = {run}")
+        print(f" Triangle: N = {run}")
         print(f"=========================================")
         
         env = Triangle_Environment(run)
 
-        print("--- Initial Neighbors ---")
+        print("---Neighbors ---")
         for i in range(run):
             neighbors = env.get_neighbours(i)
             if neighbors[0] is not None: 
@@ -133,18 +168,6 @@ def test_environments():
                 print(f"  Agent {i} -> Left Opponent: Agent {left.agent_id}, Right Opponent: Agent {right.agent_id}")
         
      
-        print(f"\n--- Eliminating Agent 1 ---")
-        env.agents[1].eliminated()
-        
-     
-        for i in range(run):
-            neighbors = env.get_neighbours(i)
-            if neighbors[0] is not None:
-                _, left, right = neighbors
-           
-                l_id = left.agent_id if left else 'None'
-                r_id = right.agent_id if right else 'None'
-                print(f"  Agent {i} -> Left Opponent: Agent {l_id}, Right Opponent: Agent {r_id}")
 
 
 
