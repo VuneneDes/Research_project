@@ -2,18 +2,57 @@ import torch
 import pettingzoo as pz
 import math
 
+#0.5 chosen as threshold todetermine wheter or not the agent target thes weaker or stronger opponent.An agents behaviour in a n person
+# duel, where the agent only interacts with the opposing players adjacent to them, the agent would have to choose straegy basd on their marksmanship and history
+
 class Agent:
-    def __init__(self, agent_id):
+    def __init__(self, agent_id,threshold=0.5):
         self.agent_id = agent_id
         self.marksmanship = 1.0  
-        self.status = True       
+        self.status = True    
+        self.opponents = [] 
+        self.history = []  
+        self.threshold = threshold 
     
+
+    def get_active_opponents(self, opponents_list):
+        self.opponents = opponents_list
+        return [opp for opp in self.opponents if opp.status]
+
     def eliminated(self):
         self.status = False
 
     def shot_miss(self):
         if self.status:
             self.marksmanship = max(0.1, self.marksmanship - 0.1)
+    
+    def target_opponent(self):
+        if not self.status:
+            return None
+            
+        target = self.strategy_profile()
+        
+        if target:
+            self.history.append(f"Targeted {target.agent_id}")
+        else:
+            self.history.append("No target")
+            
+        return target
+    
+    def strategy_profile(self):
+        alive_opponents = self.get_alive_opponents()
+                
+        if not alive_opponents:
+            return None 
+    
+        alive_opponents.sort(key=lambda x: x.marksmanship, reverse=True)
+       
+        sorted_opponents = sorted(alive_opponents, key=lambda opp: opp.marksmanship, reverse=True)
+
+        if self.marksmanship >= self.threshold:
+            return sorted_opponents[0]
+        else:
+           return sorted_opponents[-1]
 
 
 class Triangle_Environment:
@@ -166,11 +205,24 @@ def test_environments():
             if neighbors[0] is not None: 
                 _, left, right = neighbors
                 print(f"  Agent {i} -> Left Opponent: Agent {left.agent_id}, Right Opponent: Agent {right.agent_id}")
+
+
+
+    print("\n\nTesting Square Environment with specific agent counts...\n")
+    square_runs = [4, 6, 8, 9, 10]
+    
+    for run in square_runs: 
+        print(f"\n=========================================")
+        print(f" Square: N = {run}")
+        print(f"=========================================")
         
-     
+        env = Square_Environment(run)
 
-
-
-    print("Testing Square Environment with varying number of agents...\n")
+        print("--- Neighbors ---")
+        for i in range(run):
+            neighbors = env.get_neighbours(i)
+            if neighbors and neighbors[0] is not None: 
+                _, left, right = neighbors
+                print(f"  Agent {i} -> Left Opponent: Agent {left.agent_id}, Right Opponent: Agent {right.agent_id}")
 
 test_environments()
