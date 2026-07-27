@@ -1,6 +1,11 @@
 import torch 
 import pettingzoo as pz
 import math
+import torch.nn as nn
+
+
+
+
 
 #0.5 chosen as threshold todetermine wheter or not the agent target thes weaker or stronger opponent.An agents behaviour in a n person
 # duel, where the agent only interacts with the opposing players adjacent to them, the agent would have to choose straegy basd on their marksmanship and history
@@ -128,9 +133,6 @@ class Triangle_Environment:
             
         return None
     
-
-
-
 class Square_Environment:
     def __init__(self, agent_num):
         self.agents = [Agent(agent_id=a) for a in range(agent_num)]
@@ -138,7 +140,12 @@ class Square_Environment:
         self.square_build(agent_num)
 
     def square_build(self, agent_num):
-        cols = math.ceil(math.sqrt(agent_num))
+        
+        if agent_num in [4, 6, 8, 10]:
+            cols = 2
+        else:
+            cols = 3
+
         rows = []
         current_id = 0
       
@@ -147,11 +154,30 @@ class Square_Environment:
             rows.append(row)
             current_id += cols
 
-        for row in rows:
+        num_rows = len(rows)
+
+        for r_idx, row in enumerate(rows):
             row_len = len(row)
-            for pos_index, agent_id in enumerate(row):
-                left_opponent = row[(pos_index - 1) % row_len]
-                right_opponent = row[(pos_index + 1) % row_len]
+            for c_idx, agent_id in enumerate(row):
+
+                if c_idx==0:
+                    
+                    right_opponent=row[1] if row_len>1 else agent_id
+                    next_row=(r_idx +1) % num_rows
+                    left_opponent=rows[next_row][0]
+
+
+                elif c_idx==(cols-1):
+                    left_opponent=row[c_idx -1]
+                    next_r= (r_idx +1)% num_rows
+                    right_col= min(c_idx,len(rows[next_r]) - 1)
+                    right_opponent=rows[next_r][right_col]
+
+                else:
+                    left_opponent=row[c_idx - 1]
+                    right_opponent=row[c_idx + 1]
+
+
                 self.layout[agent_id] = (left_opponent, right_opponent)
 
     def get_neighbours(self, current_index):
@@ -171,11 +197,9 @@ class Square_Environment:
         left_neighbour = self._find_active_opponents(current_index, left_id)
         right_neighbour = self._find_active_opponents(current_index, right_id)
 
-
         return current_agent_index, left_neighbour, right_neighbour
 
     def _find_active_opponents(self, shooter_id, initial_target_id):
-
         target = self.agents[initial_target_id]
         if target.status:
             return target
@@ -186,7 +210,6 @@ class Square_Environment:
                 return self.agents[check_id]
             
         return None
-    
     
 
 def test_environments():
@@ -225,4 +248,7 @@ def test_environments():
                 _, left, right = neighbors
                 print(f"  Agent {i} -> Left Opponent: Agent {left.agent_id}, Right Opponent: Agent {right.agent_id}")
 
-test_environments()
+
+class Simulation:
+    def __init__(self):
+        pass
