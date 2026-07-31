@@ -4,6 +4,7 @@ import pettingzoo
 from pettingzoo import AECEnv
 import torch.nn as nn
 from gymnasium.spaces import Discrete, Box
+from pettingzoo import agent_selector
 
 
 class ScalableMultiTopologyNuelEnv(AECEnv):
@@ -33,12 +34,37 @@ class ScalableMultiTopologyNuelEnv(AECEnv):
         num_agents= options.get(self.min_agents)
         self.topology=options.get(topology).lower()
 
+
+        self.agents= self.available_agents[:num_agents]
+        self._agent_selector=agent_selector(self.agents)
+        self.agent_selection=self._agent_selector.reset()
+
+        self.p_i={agent: 1.0 for agent in self.agents}
+        self.status={agent: True for agent in self.agents}
+        self.history= {agent: [] for agent in self.agents}
+        self.reward={agent: 0.0 for agent in self.agents}
+        self.sum_rewards={agent: 0.0 for agent in self.agents}
+        self.termination = {agent: False for agent in self.agents}
+
+        self.truncations={agent: False for agent in self.agents}
+        self.infos= {agent: {} for agent in self.agents}
+        
+
+        self.layout = {}
+        if self.topology == "triangle":
+            self._build_triangle_layout(num_agents)
+        else:
+            self._build_square_layout(num_agents)
+
+
+
+
         
 
 
-        
 
 
+    
 
 
 
