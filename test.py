@@ -1,10 +1,44 @@
 import numpy as np
 import gymnasium
+import pettingzoo
+from pettingzoo import AECEnv
 import torch.nn as nn
 from gymnasium.spaces import Discrete, Box
-from pettingzoo import AECEnv
-from pettingzoo.utils import agent_selector
-from scalable_nuel_env import ScalableCircularNuelEnv
+
+
+class ScalableMultiTopologyNuelEnv(AECEnv):
+
+    def __init__(self,min_agents,max_agents):
+        super().__init__()
+        self.min_agents=min_agents
+        self.max_agents=max_agents
+
+        self.available_agents=max_agents  
+
+        self.action_spaces = {agent: Discrete(3) for agent in self.possible_agents}
+
+        self.observation_space ={
+            agent: Box(low=0.0, high=1.0, shape=(4,), dtype=np.float32)
+            for agent in self.available_agents
+        }
+        self.topology=None
+
+        
+    def reset(self,topology,seed=None, options=None,):
+
+        if seed is not None:
+            np.random.seed(seed)
+
+        options=options
+        num_agents= options.get(self.min_agents)
+        self.topology=options.get(topology).lower()
+
+        
+
+
+        
+
+
 
 
 
@@ -43,12 +77,15 @@ class Dynamic_Programming:
         }
     
 
-class simulation(num_agents):
+class simulation:
+    def __init__(self,num_agents):
+        self.num_agents=num_agents
+
     env = ScalableCircularNuelEnv(min_agents=5, max_agents=10)
     q_net = Deep_Q_Network()
     dp_analyzer = Dynamic_Programming(q_network=q_net)
 
-    env.reset(options={"num_agents": num_agents})
+    #env.reset(options={f"num_agents", {num_agents}})
    
     
     dp_history_logs = []
@@ -61,23 +98,17 @@ class simulation(num_agents):
         else:
             dp_analysis = dp_analyzer.evaluate_state(agent, observation)
             
-
-
-
-            
-            # Record state observations & active count for strategy shift tracking
             active_count = sum(1 for a in env.agents if env.status[a])
             dp_analysis["active_agents_count"] = active_count
             dp_history_logs.append(dp_analysis)
 
-            # Print DP observation in real time
+            
             print(f"[{agent}] Active: {active_count} | V(s): {dp_analysis['V_s']:.3f} | "
                   f"Q-Vals: {dp_analysis['q_values']} | Dominant Strategy: {dp_analysis['dominant_strategy']}")
 
-            # Step B: Select action (Epsilon-greedy or DP optimal action)
+        
             action = np.argmax(list(dp_analysis["q_values"].values()))
 
         env.step(action)
 
-    print("\n=== Simulation Complete ===")
-    return dp_history_logs
+    
