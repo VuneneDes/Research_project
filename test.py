@@ -2,9 +2,10 @@ import numpy as np
 import gymnasium
 import pettingzoo
 from pettingzoo import AECEnv
+from pettingzoo.utils import agent_selector
+import torch
 import torch.nn as nn
 from gymnasium.spaces import Discrete, Box
-from pettingzoo import agent_selector
 
 
 class ScalableMultiTopologyNuelEnv(AECEnv):
@@ -14,9 +15,9 @@ class ScalableMultiTopologyNuelEnv(AECEnv):
         self.min_agents=min_agents
         self.max_agents=max_agents
 
-        self.available_agents=max_agents  
+        self.available_agents=[f"agent_{i}" for i in range(max_agents)]  
 
-        self.action_spaces = {agent: Discrete(3) for agent in self.possible_agents}
+        self.action_spaces = {agent: Discrete(3) for agent in self.available_agents}
 
         self.observation_space ={
             agent: Box(low=0.0, high=1.0, shape=(4,), dtype=np.float32)
@@ -56,16 +57,17 @@ class ScalableMultiTopologyNuelEnv(AECEnv):
         else:
             self._build_square_layout(num_agents)
 
+    def observe(self, agent):
+        if agent not in self.agents:
+            return None
+        return np.array([self.p_i[agent], float(self.status[agent]), float(len(self.history[agent])), 0.0], dtype=np.float32)
 
-
-
-        
-
-
+    def step(self, action):
+        if self.terminations[self.agent_selection] or self.truncations[self.agent_selection]:
+            return self._was_dead_step(action)
 
 
     
-
 
 
 class Deep_Q_Network:
@@ -107,13 +109,11 @@ class simulation:
     def __init__(self,num_agents):
         self.num_agents=num_agents
 
-    env = ScalableCircularNuelEnv(min_agents=5, max_agents=10)
+    env = ScalableMultiTopologyNuelEnv(min_agents=5, max_agents=10)
     q_net = Deep_Q_Network()
     dp_analyzer = Dynamic_Programming(q_network=q_net)
 
-    #env.reset(options={f"num_agents", {num_agents}})
-   
-    
+
     dp_history_logs = []
 
     for agent in env.agent_iter():

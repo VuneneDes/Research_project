@@ -13,7 +13,7 @@ import torch.nn as nn
 class Agent:
     def __init__(self, agent_id,threshold=0.5):
         self.agent_id = agent_id
-        self.marksmanship = 1.0  
+        self.marksmanship = 1.0 
         self.status = True    
         self.opponents = [] 
         self.history = []  
