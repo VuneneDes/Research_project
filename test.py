@@ -26,14 +26,14 @@ class ScalableMultiTopologyNuelEnv(AECEnv):
         self.topology=None
 
         
-    def reset(self,topology,seed=None, options=None,):
+    def reset(self,seed=None, options=None,):
 
         if seed is not None:
             np.random.seed(seed)
 
         options=options
-        num_agents= options.get(self.min_agents)
-        self.topology=options.get(topology).lower()
+        num_agents= options.get("num_agents",self.min_agents)
+        self.topology=options.get("topology","triangle").lower()
 
 
         self.agents= self.available_agents[:num_agents]
@@ -45,9 +45,8 @@ class ScalableMultiTopologyNuelEnv(AECEnv):
         self.history= {agent: [] for agent in self.agents}
         self.reward={agent: 0.0 for agent in self.agents}
         self.sum_rewards={agent: 0.0 for agent in self.agents}
-        self.termination = {agent: False for agent in self.agents}
-
-        self.truncations={agent: False for agent in self.agents}
+        self.terminations = {agent: False for agent in self.agents}
+        self.truncations = {agent: False for agent in self.agents}
         self.infos= {agent: {} for agent in self.agents}
         
 
@@ -63,15 +62,14 @@ class ScalableMultiTopologyNuelEnv(AECEnv):
         return np.array([self.p_i[agent], float(self.status[agent]), float(len(self.history[agent])), 0.0], dtype=np.float32)
 
     def step(self, action):
-        if self.terminations[self.agent_selection] or self.truncations[self.agent_selection]:
+         if self.terminations[self.agent_selection] or self.truncations[self.agent_selection]:
             return self._was_dead_step(action)
 
 
-    
 
 
-class Deep_Q_Network:
-    def __init__(self):
+class Deep_Q_Network(nn.module):
+    def __init__(self,obs_dim=4,action_dim=3):
         super().__init__()
         self.net = nn.Sequential(
             nn.Linear(obs_dim, 64),
@@ -79,12 +77,15 @@ class Deep_Q_Network:
             nn.Linear(64, 64),
             nn.ReLU(),
             nn.Linear(64, action_dim)
-        )
+        ) 
+
+    def forward(self, x):
+        return self.net(x)
 
 class Dynamic_Programming:
-    def __init__(self):
+    def __init__(self,q_network):
         self.gamma=0.99
-        self.q_network= Deep_Q_Network()
+        self.q_network= q_network if q_network is not None else Deep_Q_Network()
         self.action_names = {0: "Abstain", 1: "Target Left", 2: "Target Right"}
 
     def compute_dominant_strategy(self,observation,agent):   #[status,pos,right_pos,left_pos]
@@ -122,7 +123,7 @@ class simulation:
         if terminal or trunc:
             action = None
         else:
-            dp_analysis = dp_analyzer.evaluate_state(agent, observation)
+            dp_analysis = dp_analyzer.compute_dominant_strategy(observation, agent)
             
             active_count = sum(1 for a in env.agents if env.status[a])
             dp_analysis["active_agents_count"] = active_count
