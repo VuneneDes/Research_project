@@ -16,6 +16,7 @@ class ScalableMultiTopologyNuelEnv(AECEnv):
         self.max_agents=max_agents
 
         self.available_agents=[f"agent_{i}" for i in range(max_agents)]  
+        self.status=True
 
         self.action_spaces = {agent: Discrete(3) for agent in self.available_agents}
 
@@ -26,12 +27,12 @@ class ScalableMultiTopologyNuelEnv(AECEnv):
         self.topology=None
 
         
-    def reset(self,seed=None, options=None,):
+    def reset(self, seed=None, options=None):
 
-        if seed is not None:
-            np.random.seed(seed)
+        super().reset(seed=seed)
 
-        options=options
+        if options is None:
+            options = {}
         num_agents= options.get("num_agents",self.min_agents)
         self.topology=options.get("topology","triangle").lower()
 
@@ -59,16 +60,82 @@ class ScalableMultiTopologyNuelEnv(AECEnv):
     def observe(self, agent):
         if agent not in self.agents:
             return None
-        return np.array([self.p_i[agent], float(self.status[agent]), float(len(self.history[agent])), 0.0], dtype=np.float32)
+
+        left_id, right_id = self.layout.get(agent, (None, None))
+        
+        left_p = self.p_i[left_id] if left_id and self.status[left_id] else 0.0
+        right_p = self.p_i[right_id] if right_id and self.status[right_id] else 0.0
+
+        return np.array([
+            float(self.status[agent]),
+            self.p_i[agent],
+            left_p,
+            right_p
+        ], dtype=np.float32)
+
+
 
     def step(self, action):
-         if self.terminations[self.agent_selection] or self.truncations[self.agent_selection]:
-            return self._was_dead_step(action)
+        if self.terminations[self.agent_selection] or self.truncations[self.agent_selection]:
+                    return self._was_dead_step(action)
+                 
+        current_agent=self.agent_selection
+
+        self._cumulative_rewards[current_agent]=0
+        target=False
+        left_neighbour,right_neighbor=None,None
+                
+        if action is not None and current_agent.status==True:
+            current_agent.history.append(action)
+            left_neighbour,right_neighbour=self.layout[current_agent]
+                
+            if action==1:
+                target=left_neighbour
+                
+            if action==2:
+                target=right_neighbour
+
+            if target and self.status[target]:
+                shot= np.randomrand() < self.p_i[current_agent]
+                if shot==True:
+                    self.status[target]=False
+                    self.terminations[target]=True
+                    self.rewards[current_agent]= 0.1
+
+                else:
+                    self.p_i[current_agent] = max(0.1, self.p_i[current_agent] - 0.1)
+                    self.rewards[current_agent] = -0.1
+
+        active_agents = [a for a in self.agents if self.status[a]]
+        if len(active_agents) <= 1:
+            for a in self.agents:
+                self.terminations[a] = True
+
+        if self._agent_selector.is_last():
+            self._accumulate_rewards()
+        else:
+            self._clear_rewards()
+
+        self.agent_selection = self._agent_selector.next()
+
+        
+    def _build_triangle_layout(self, num_agents):
+        for i, agent in enumerate(self.agents):
+            left = self.agents[(i - 1) % num_agents]
+            right = self.agents[(i + 1) % num_agents]
+            self.layout[agent] = (left, right)
+
+    def _build_square_layout(self, num_agents):
+        for i, agent in enumerate(self.agents):
+            left = self.agents[(i - 1) % num_agents]
+            right = self.agents[(i + 1) % num_agents]
+            self.layout[agent] = (left, right)
+                 
+        
+        
 
 
-
-
-class Deep_Q_Network(nn.module):
+class Deep_Q_Network(nn.Module):
     def __init__(self,obs_dim=4,action_dim=3):
         super().__init__()
         self.net = nn.Sequential(
@@ -107,35 +174,39 @@ class Dynamic_Programming:
     
 
 class simulation:
-    def __init__(self,num_agents):
-        self.num_agents=num_agents
+    def __init__(self, num_agents=6, topology="triangle"):
+        self.num_agents = num_agents
+        self.topology = topology
 
-    env = ScalableMultiTopologyNuelEnv(min_agents=5, max_agents=10)
-    q_net = Deep_Q_Network()
-    dp_analyzer = Dynamic_Programming(q_network=q_net)
+        self.env = ScalableMultiTopologyNuelEnv(
+            min_agents=num_agents,
+            max_agents=num_agents
+        )
 
+        self.q_net = Deep_Q_Network()
+        self.dp_analyzer = Dynamic_Programming(self.q_net)
+        self.dp_history_logs = []
 
-    dp_history_logs = []
-
-    for agent in env.agent_iter():
-        observation, reward, terminal, trunc, add_info = env.last()
-
-        if terminal or trunc:
-            action = None
-        else:
-            dp_analysis = dp_analyzer.compute_dominant_strategy(observation, agent)
-            
-            active_count = sum(1 for a in env.agents if env.status[a])
-            dp_analysis["active_agents_count"] = active_count
-            dp_history_logs.append(dp_analysis)
-
-            
-            print(f"[{agent}] Active: {active_count} | V(s): {dp_analysis['V_s']:.3f} | "
-                  f"Q-Vals: {dp_analysis['q_values']} | Dominant Strategy: {dp_analysis['dominant_strategy']}")
-
+    def run(self):
         
-            action = np.argmax(list(dp_analysis["q_values"].values()))
+        self.env.reset(options={"num_agents": self.num_agents, "topology": self.topology})
 
-        env.step(action)
+        for agent in self.env.agent_iter():
+            observation, reward, terminal, trunc, add_info = self.env.last()
 
+            if terminal or trunc:
+                action = None
+            else:
+                dp_analysis = self.dp_analyzer.compute_dominant_strategy(observation, agent)
+                
+                active_count = sum(1 for a in self.env.agents if self.env.status[a])
+                dp_analysis["active_agents_count"] = active_count
+                self.dp_history_logs.append(dp_analysis)
+
+                print(f"[{agent}] Active: {active_count} | V(s): {dp_analysis['V_s']:.3f} | "
+                      f"Q-Vals: {dp_analysis['q_values']} | Dominant Strategy: {dp_analysis['dominant_strategy']}")
+
+                action = int(np.argmax(list(dp_analysis["q_values"].values())))
+
+            self.env.step(action)
     
