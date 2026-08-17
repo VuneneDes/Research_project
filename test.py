@@ -2,7 +2,7 @@ import numpy as np
 import gymnasium
 import pettingzoo
 from pettingzoo import AECEnv
-from pettingzoo.utils import agent_selector
+from pettingzoo.utils.agent_selector import agent_selector
 import torch
 import torch.nn as nn
 from gymnasium.spaces import Discrete, Box
@@ -25,26 +25,31 @@ class ScalableMultiTopologyNuelEnv(AECEnv):
             for agent in self.available_agents
         }
         self.topology=None
+        self._cumulative_rewards = {agent: 0.0 for agent in self.available_agents}
 
         
     def reset(self, seed=None, options=None):
 
-        super().reset(seed=seed)
+        if seed is not None:
+            np.random.seed(seed)
 
         if options is None:
             options = {}
         num_agents= options.get("num_agents",self.min_agents)
         self.topology=options.get("topology","triangle").lower()
 
-
+       
         self.agents= self.available_agents[:num_agents]
         self._agent_selector=agent_selector(self.agents)
         self.agent_selection=self._agent_selector.reset()
+        self._cumulative_rewards = {agent: 0.0 for agent in self.agents}
+        self.rewards = {agent: 0.0 for agent in self.agents}
+
 
         self.p_i={agent: 1.0 for agent in self.agents}
         self.status={agent: True for agent in self.agents}
         self.history= {agent: [] for agent in self.agents}
-        self.reward={agent: 0.0 for agent in self.agents}
+        self.rewards={agent: 0.0 for agent in self.agents}
         self.sum_rewards={agent: 0.0 for agent in self.agents}
         self.terminations = {agent: False for agent in self.agents}
         self.truncations = {agent: False for agent in self.agents}
@@ -77,17 +82,17 @@ class ScalableMultiTopologyNuelEnv(AECEnv):
 
     def step(self, action):
         if self.terminations[self.agent_selection] or self.truncations[self.agent_selection]:
-                    return self._was_dead_step(action)
-                 
-        current_agent=self.agent_selection
+            return self._was_dead_step(action)
+             
+        current_agent = self.agent_selection
+        self._cumulative_rewards[current_agent] = 0.0
 
-        self._cumulative_rewards[current_agent]=0
         target=False
         left_neighbour,right_neighbor=None,None
                 
-        if action is not None and current_agent.status==True:
-            current_agent.history.append(action)
-            left_neighbour,right_neighbour=self.layout[current_agent]
+        if action is not None and self.status[current_agent]:
+            self.history[current_agent].append(action)
+            left_neighbour, right_neighbour = self.layout[current_agent]
                 
             if action==1:
                 target=left_neighbour
@@ -96,7 +101,7 @@ class ScalableMultiTopologyNuelEnv(AECEnv):
                 target=right_neighbour
 
             if target and self.status[target]:
-                shot= np.randomrand() < self.p_i[current_agent]
+                shot= np.random.random() < self.p_i[current_agent]
                 if shot==True:
                     self.status[target]=False
                     self.terminations[target]=True
@@ -209,4 +214,7 @@ class simulation:
                 action = int(np.argmax(list(dp_analysis["q_values"].values())))
 
             self.env.step(action)
-    
+
+
+sim = simulation(num_agents=6, topology="triangle")
+sim.run()
