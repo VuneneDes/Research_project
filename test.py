@@ -113,8 +113,10 @@ class ScalableMultiTopologyNuelEnv(AECEnv):
 
         active_agents = [a for a in self.agents if self.status[a]]
         if len(active_agents) <= 1:
-            for a in self.agents:
+            for a in self.available_agents:
                 self.terminations[a] = True
+
+        
 
         if self._agent_selector.is_last():
             self._accumulate_rewards()
@@ -179,9 +181,10 @@ class Dynamic_Programming:
     
 
 class simulation:
-    def __init__(self, num_agents=6, topology="triangle"):
+    def __init__(self, num_agents=6, topology="triangle",epsilon=0.3):
         self.num_agents = num_agents
         self.topology = topology
+        self.epsilon = epsilon
 
         self.env = ScalableMultiTopologyNuelEnv(
             min_agents=num_agents,
@@ -211,7 +214,10 @@ class simulation:
                 print(f"[{agent}] Active: {active_count} | V(s): {dp_analysis['V_s']:.3f} | "
                       f"Q-Vals: {dp_analysis['q_values']} | Dominant Strategy: {dp_analysis['dominant_strategy']}")
 
-                action = int(np.argmax(list(dp_analysis["q_values"].values())))
+                if np.random.rand() < self.epsilon:
+                    action = self.env.action_space(agent).sample()
+                else:
+                    action = int(np.argmax(list(dp_analysis["q_values"].values())))
 
             self.env.step(action)
 

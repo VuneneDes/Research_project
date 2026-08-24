@@ -4,9 +4,6 @@ import math
 import torch.nn as nn
 
 
-
-
-
 #0.5 chosen as threshold todetermine wheter or not the agent target thes weaker or stronger opponent.An agents behaviour in a n person
 # duel, where the agent only interacts with the opposing players adjacent to them, the agent would have to choose straegy basd on their marksmanship and history
 
@@ -45,7 +42,7 @@ class Agent:
         return target
     
     def strategy_profile(self):
-        alive_opponents = self.get_alive_opponents()
+        alive_opponents = self.get_active_opponents()
                 
         if not alive_opponents:
             return None 
