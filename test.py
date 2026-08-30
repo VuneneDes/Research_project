@@ -10,10 +10,11 @@ from gymnasium.spaces import Discrete, Box
 
 class ScalableMultiTopologyNuelEnv(AECEnv):
 
-    def __init__(self,min_agents,max_agents):
+    def __init__(self,min_agents,max_agents,max_cycles=100):
         super().__init__()
         self.min_agents=min_agents
         self.max_agents=max_agents
+        self.max_cycles = max_cycles 
 
         self.available_agents=[f"agent_{i}" for i in range(max_agents)]  
         self.status=True
@@ -27,40 +28,49 @@ class ScalableMultiTopologyNuelEnv(AECEnv):
         self.topology=None
         self._cumulative_rewards = {agent: 0.0 for agent in self.available_agents}
 
+    def action_space(self, agent):
+        return self._action_spaces[agent]
+
+    def observation_space(self, agent):
+        return self._observation_spaces[agent]
+
+    def _clear_rewards(self):
+        for agent in self.available_agents:
+            self.rewards[agent] = 0.0
+
         
     def reset(self, seed=None, options=None):
 
         if seed is not None:
             np.random.seed(seed)
 
-        if options is None:
-            options = {}
-        num_agents= options.get("num_agents",self.min_agents)
-        self.topology=options.get("topology","triangle").lower()
+        options = options or {}
+        num_agents = options.get("num_agents", self.min_agents)
+        self.topology = options.get("topology", "triangle").lower()
 
-       
-        self.agents= self.available_agents[:num_agents]
-        self._agent_selector=agent_selector(self.agents)
-        self.agent_selection=self._agent_selector.reset()
-        self._cumulative_rewards = {agent: 0.0 for agent in self.agents}
-        self.rewards = {agent: 0.0 for agent in self.agents}
+        self.agents = self.available_agents[:num_agents]
+        self._agent_selector = agent_selector(self.agents)
+        self.agent_selection = self._agent_selector.reset()
 
+        self._cumulative_rewards = {agent: 0.0 for agent in self.available_agents}
+        self.rewards = {agent: 0.0 for agent in self.available_agents}
+        self.terminations = {agent: False for agent in self.available_agents}
+        self.truncations = {agent: False for agent in self.available_agents}
+        self.infos = {agent: {} for agent in self.available_agents}
 
-        self.p_i={agent: 1.0 for agent in self.agents}
-        self.status={agent: True for agent in self.agents}
-        self.history= {agent: [] for agent in self.agents}
-        self.rewards={agent: 0.0 for agent in self.agents}
-        self.sum_rewards={agent: 0.0 for agent in self.agents}
-        self.terminations = {agent: False for agent in self.agents}
-        self.truncations = {agent: False for agent in self.agents}
-        self.infos= {agent: {} for agent in self.agents}
-        
+        self.p_i = {agent: 1.0 for agent in self.agents}
+        self.status = {agent: True for agent in self.agents}
+        self.history = {agent: [] for agent in self.agents}
+
+        self.step_count = 0
 
         self.layout = {}
         if self.topology == "triangle":
             self._build_triangle_layout(num_agents)
         else:
             self._build_square_layout(num_agents)
+
+       
 
     def observe(self, agent):
         if agent not in self.agents:
@@ -116,7 +126,9 @@ class ScalableMultiTopologyNuelEnv(AECEnv):
             for a in self.available_agents:
                 self.terminations[a] = True
 
-        
+        if self.step_count >= self.max_cycles * len(self.agents):
+            for a in self.available_agents:
+                self.truncations[a] = True
 
         if self._agent_selector.is_last():
             self._accumulate_rewards()
@@ -124,7 +136,6 @@ class ScalableMultiTopologyNuelEnv(AECEnv):
             self._clear_rewards()
 
         self.agent_selection = self._agent_selector.next()
-
         
     def _build_triangle_layout(self, num_agents):
         for i, agent in enumerate(self.agents):
@@ -181,7 +192,7 @@ class Dynamic_Programming:
     
 
 class simulation:
-    def __init__(self, num_agents=6, topology="triangle",epsilon=0.3):
+    def __init__(self, num_agents=6, topology="triangle",max_cycles=100,epsilon=0.3):
         self.num_agents = num_agents
         self.topology = topology
         self.epsilon = epsilon
