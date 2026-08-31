@@ -16,29 +16,29 @@ class ScalableMultiTopologyNuelEnv(AECEnv):
         self.max_agents=max_agents
         self.max_cycles = max_cycles 
 
-        self.available_agents=[f"agent_{i}" for i in range(max_agents)]  
-        self.status=True
+        self.possible_agents = [f"agent_{i}" for i in range(max_agents)]  
+        self.agents = list(self.possible_agents)
 
-        self.action_spaces = {agent: Discrete(3) for agent in self.available_agents}
-
-        self.observation_space ={
+        self._action_spaces = {agent: Discrete(3) for agent in self.possible_agents}
+        self._observation_spaces = {
             agent: Box(low=0.0, high=1.0, shape=(4,), dtype=np.float32)
-            for agent in self.available_agents
+            for agent in self.possible_agents
         }
-        self.topology=None
-        self._cumulative_rewards = {agent: 0.0 for agent in self.available_agents}
+        self.topology = None
 
     def action_space(self, agent):
         return self._action_spaces[agent]
 
     def observation_space(self, agent):
-        return self._observation_spaces[agent]
+        return self._observation_space[agent]
 
     def _clear_rewards(self):
-        for agent in self.available_agents:
+        for agent in self.possible_agents:
             self.rewards[agent] = 0.0
 
-        
+
+
+    #Function that resets the environment for a new simulation episode or run.
     def reset(self, seed=None, options=None):
 
         if seed is not None:
@@ -46,17 +46,17 @@ class ScalableMultiTopologyNuelEnv(AECEnv):
 
         options = options or {}
         num_agents = options.get("num_agents", self.min_agents)
-        self.topology = options.get("topology", "triangle").lower()
+        self.topology = options.get("topology", "triangle").lower()    #Topology option choice 
 
-        self.agents = self.available_agents[:num_agents]
+        self.agents = self.possible_agents[:num_agents]
         self._agent_selector = agent_selector(self.agents)
         self.agent_selection = self._agent_selector.reset()
 
-        self._cumulative_rewards = {agent: 0.0 for agent in self.available_agents}
-        self.rewards = {agent: 0.0 for agent in self.available_agents}
-        self.terminations = {agent: False for agent in self.available_agents}
-        self.truncations = {agent: False for agent in self.available_agents}
-        self.infos = {agent: {} for agent in self.available_agents}
+        self._cumulative_rewards = {agent: 0.0 for agent in self.possible_agents}
+        self.rewards = {agent: 0.0 for agent in self.possible_agents}
+        self.terminations = {agent: False for agent in self.possible_agents}
+        self.truncations = {agent: False for agent in self.possible_agents}
+        self.infos = {agent: {} for agent in self.possible_agents}
 
         self.p_i = {agent: 1.0 for agent in self.agents}
         self.status = {agent: True for agent in self.agents}
@@ -65,13 +65,14 @@ class ScalableMultiTopologyNuelEnv(AECEnv):
         self.step_count = 0
 
         self.layout = {}
-        if self.topology == "triangle":
+        if self.topology == "triangle":           #Toplogy option choice 
             self._build_triangle_layout(num_agents)
         else:
             self._build_square_layout(num_agents)
 
-       
+    
 
+    #Returns the left and right opponent for each agent that is still
     def observe(self, agent):
         if agent not in self.agents:
             return None
@@ -89,7 +90,7 @@ class ScalableMultiTopologyNuelEnv(AECEnv):
         ], dtype=np.float32)
 
 
-
+    #function executes a single agent's turn in the simulation
     def step(self, action):
         if self.terminations[self.agent_selection] or self.truncations[self.agent_selection]:
             return self._was_dead_step(action)
@@ -97,18 +98,19 @@ class ScalableMultiTopologyNuelEnv(AECEnv):
         current_agent = self.agent_selection
         self._cumulative_rewards[current_agent] = 0.0
 
-        target=False
+        
         left_neighbour,right_neighbor=None,None
-                
+
+
+        target=None   
         if action is not None and self.status[current_agent]:
             self.history[current_agent].append(action)
             left_neighbour, right_neighbour = self.layout[current_agent]
                 
-            if action==1:
-                target=left_neighbour
-                
-            if action==2:
-                target=right_neighbour
+            if action == 1:
+                target = left_neighbour
+            elif action == 2:
+                target = right_neighbour
 
             if target and self.status[target]:
                 shot= np.random.random() < self.p_i[current_agent]
@@ -198,7 +200,7 @@ class simulation:
         self.epsilon = epsilon
 
         self.env = ScalableMultiTopologyNuelEnv(
-            min_agents=num_agents,
+            min_agents=1,
             max_agents=num_agents
         )
 
@@ -212,6 +214,7 @@ class simulation:
 
         for agent in self.env.agent_iter():
             observation, reward, terminal, trunc, add_info = self.env.last()
+            action=None
 
             if terminal or trunc:
                 action = None
