@@ -6,6 +6,7 @@ from pettingzoo.utils.agent_selector import agent_selector
 import torch
 import torch.nn as nn
 from gymnasium.spaces import Discrete, Box
+from environments import Square_Environment,Tesselated_Square,Wheel_Env
 
 
 class ScalableMultiTopologyNuelEnv(AECEnv):
@@ -75,12 +76,12 @@ class ScalableMultiTopologyNuelEnv(AECEnv):
     #Returns the left and right opponent for each agent that is still
     def observe(self, agent):
         if agent not in self.agents:
-            return None
+            return np.zeros((4,), dtype=np.float32)
 
         left_id, right_id = self.layout.get(agent, (None, None))
         
-        left_p = self.p_i[left_id] if left_id and self.status[left_id] else 0.0
-        right_p = self.p_i[right_id] if right_id and self.status[right_id] else 0.0
+        left_p = self.p_i[left_id] if left_id and self.status.get(left_id, False) else 0.0
+        right_p = self.p_i[right_id] if right_id and self.status.get(right_id, False) else 0.0
 
         return np.array([
             float(self.status[agent]),
@@ -97,13 +98,10 @@ class ScalableMultiTopologyNuelEnv(AECEnv):
              
         current_agent = self.agent_selection
         self._cumulative_rewards[current_agent] = 0.0
+        self.step_count += 1
 
-        
-        left_neighbour,right_neighbor=None,None
-
-
-        target=None   
-        if action is not None and self.status[current_agent]:
+        target = None   
+        if action is not None and self.status.get(current_agent, False):
             self.history[current_agent].append(action)
             left_neighbour, right_neighbour = self.layout[current_agent]
                 
@@ -112,24 +110,25 @@ class ScalableMultiTopologyNuelEnv(AECEnv):
             elif action == 2:
                 target = right_neighbour
 
-            if target and self.status[target]:
-                shot= np.random.random() < self.p_i[current_agent]
-                if shot==True:
-                    self.status[target]=False
-                    self.terminations[target]=True
-                    self.rewards[current_agent]= 0.1
-
+            if target and self.status.get(target, False):
+                shot = np.random.random() < self.p_i[current_agent]
+                if shot:
+                    self.status[target] = False
+                    self.terminations[target] = True
+                    self.rewards[current_agent] = 0.1
+                    if target in self.agents:
+                        self.agents.remove(target)
                 else:
                     self.p_i[current_agent] = max(0.1, self.p_i[current_agent] - 0.1)
                     self.rewards[current_agent] = -0.1
 
-        active_agents = [a for a in self.agents if self.status[a]]
+        active_agents = [a for a in self.possible_agents if self.status.get(a, False)]
         if len(active_agents) <= 1:
-            for a in self.available_agents:
+            for a in self.possible_agents:
                 self.terminations[a] = True
 
-        if self.step_count >= self.max_cycles * len(self.agents):
-            for a in self.available_agents:
+        if self.step_count >= self.max_cycles * len(self.possible_agents):
+            for a in self.possible_agents:
                 self.truncations[a] = True
 
         if self._agent_selector.is_last():
