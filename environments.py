@@ -1,5 +1,7 @@
 from agent import Agent
 from tesspy import Tessellation
+import numpy as np
+import math
 
 
 class Square_Environment:
@@ -8,46 +10,36 @@ class Square_Environment:
         self.layout = {}
         self.square_build(agent_num)
 
-    def square_build(self, agent_num):
+    def square_build(self, agent_num=4):
+        cols = math.ceil(math.sqrt(agent_num))
+        rows = math.ceil(agent_num / cols)
         
-        if agent_num in [4, 6, 8, 10]:
-            cols = 2
-        else:
-            cols = 3
+        grid = {}
+        idx = 0
+        for r in range(rows):
+            for c in range(cols):
+                if idx < agent_num:
+                    grid[(r, c)] = idx
+                    idx += 1
+        
+        for (r, c), agent_id in grid.items():
+            h_col = (c + 1) % cols
+            while (r, h_col) not in grid:
+                h_col = (h_col + 1) % cols
+            left_id = grid[(r, h_col)]
+        
+            v_row = (r + 1) % rows
+            while (v_row, c) not in grid:
+                v_row = (v_row + 1) % rows
+            right_id = grid[(v_row, c)]
+        
+            if right_id == agent_id:
+                opposite_col = (c - 1) % cols
+                right_id = grid[(r, opposite_col)]
+        
+            self.layout[agent_id] = (left_id, right_id) 
 
-        rows = []
-        current_id = 0
-      
-        while current_id < agent_num:
-            row = list(range(current_id, min(current_id + cols, agent_num)))
-            rows.append(row)
-            current_id += cols
-
-        num_rows = len(rows)
-
-        for r_idx, row in enumerate(rows):
-            row_len = len(row)
-            for c_idx, agent_id in enumerate(row):
-
-                if c_idx==0:
-                    
-                    right_opponent=row[1] if row_len>1 else agent_id
-                    next_row=(r_idx +1) % num_rows
-                    left_opponent=rows[next_row][0]
-
-
-                elif c_idx==(cols-1):
-                    left_opponent=row[c_idx -1]
-                    next_r= (r_idx +1)% num_rows
-                    right_col= min(c_idx,len(rows[next_r]) - 1)
-                    right_opponent=rows[next_r][right_col]
-
-                else:
-                    left_opponent=row[c_idx - 1]
-                    right_opponent=row[c_idx + 1]
-
-
-                self.layout[agent_id] = (left_opponent, right_opponent)
+        
 
     def get_neighbours(self, current_index):
         if not self.agents[current_index].status:
@@ -82,11 +74,50 @@ class Square_Environment:
     
 
 class Tesselated_Square:
-    def __init__(self):
-        pass
 
-    def reset():
-        pass
+    def __init__(self, agent_num):
+        self.agent_num = agent_num
+        self.grid_size = math.ceil(math.sqrt(agent_num))
+        self.agents = [Agent(agent_id=a) for a in range(agent_num)]
+        self.pos = {}
+        self.reset()
+
+    def reset(self):
+        coords = [(x, y) for x in range(self.grid_size) for y in range(self.grid_size)]
+        np.random.shuffle(coords)
+
+        for i, agent in enumerate(self.agents):
+            agent.status = True
+            agent.marksmanship = 1.0
+            self.pos[agent.agent_id] = coords[i]
+
+
+    def get_position(self, agent_id):
+        if self.grid_size <= 1:
+            return 0, 0
+        x, y = self.pos[agent_id]
+        return float(x / (self.grid_size - 1)), float(y / (self.grid_size - 1))
+
+    def get_neighbours(self, current_index):
+        shooter = self.agents[current_index]
+        if not shooter.status:
+            return None, None,None
+
+        active_opponents = [a for a in self.agents if a.status and a.agent_id != current_index]
+        if not active_opponents:
+            return None, None,None
+
+        shooter_pos = np.array(self.pos[current_index])
+        def distance_to_shooter(opp):
+            opp_pos = np.array(self.pos[opp.agent_id])
+            return np.linalg.norm(shooter_pos - opp_pos)
+
+        sorted_opponents = sorted(active_opponents, key=distance_to_shooter)
+
+        left_target = sorted_opponents[0]
+        right_target = sorted_opponents[1] if len(sorted_opponents) > 1 else sorted_opponents[0]
+
+        return current_index,left_target, right_target
 
 
 class Wheel_Env:
@@ -99,21 +130,25 @@ class Wheel_Env:
 
 
 def test_environments():
-
-
-    print("\n\nTesting Square Environment with specific agent counts...\n")
-    square_runs = [4, 6, 8, 9, 10]
+   
     
-    for run in square_runs: 
-        print(f"\n=========================================")
-        print(f" Square: N = {run}")
-        print(f"=========================================")
-        
-        env = Square_Environment(run)
+    print("\n--- Testing Square Environment ---")
+    sq_env = Square_Environment(agent_num=4)
+    for i in range(4):
+        _, left, right = sq_env.get_neighbours(i)
+        print(f"Agent {i}  Left Target: Agent {left.agent_id}, Right Target: Agent {right.agent_id}")
 
-        print("--- Neighbors ---")
-        for i in range(run):
-            neighbors = env.get_neighbours(i)
-            if neighbors and neighbors[0] is not None: 
-                _, left, right = neighbors
-                print(f"  Agent {i} -> Left Opponent: Agent {left.agent_id}, Right Opponent: Agent {right.agent_id}")
+    print("Testing Tesellated square environment")
+    agent_num_list=[4,8,12]
+    
+    
+    for i in agent_num_list:
+        tess_env=Tesselated_Square(i)
+        print(f"Tesselate square with {i} agents ")
+        for l in range(i):
+         idx,left,right= tess_env.get_neighbours(l)
+         print(f"Agent {l}  Left Target: Agent {left.agent_id}, Right Target: Agent {right.agent_id}")
+
+
+
+test_environments()

@@ -7,6 +7,10 @@ import torch
 import torch.nn as nn
 from gymnasium.spaces import Discrete, Box
 from environments import Square_Environment,Tesselated_Square,Wheel_Env
+from tesspy import Tessellation
+
+
+
 
 
 class ScalableMultiTopologyNuelEnv(AECEnv):
@@ -110,12 +114,15 @@ class ScalableMultiTopologyNuelEnv(AECEnv):
             elif action == 2:
                 target = right_neighbour
 
+            elif action == 0:
+                self.rewards[current_agent] = -0.01
+
             if target and self.status.get(target, False):
                 shot = np.random.random() < self.p_i[current_agent]
                 if shot:
                     self.status[target] = False
                     self.terminations[target] = True
-                    self.rewards[current_agent] = 0.1
+                    self.rewards[current_agent] = 1.0
                     if target in self.agents:
                         self.agents.remove(target)
                 else:
@@ -152,6 +159,7 @@ class ScalableMultiTopologyNuelEnv(AECEnv):
                  
         
         
+
 
 
 class Deep_Q_Network(nn.Module):
