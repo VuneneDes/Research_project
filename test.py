@@ -8,12 +8,18 @@ import torch.nn as nn
 from gymnasium.spaces import Discrete, Box
 from environments import Square_Environment,Tesselated_Square,Wheel_Env
 from tesspy import Tessellation
+import random
+from collections import deque,namedtuple
+from agent import Agent 
+from environments import Square_Environment, Tesselated_Square, Wheel_Env
+
+
+Experience = namedtuple("Experience", field_names=["state", "action", "reward", "next_state", "done"])
 
 
 
 
-
-class ScalableMultiTopologyNuelEnv(AECEnv):
+class NuelEnv(AECEnv):
 
     def __init__(self,min_agents,max_agents,max_cycles=100):
         super().__init__()
@@ -30,6 +36,7 @@ class ScalableMultiTopologyNuelEnv(AECEnv):
             for agent in self.possible_agents
         }
         self.topology = None
+        self.topo_env = None
 
     def action_space(self, agent):
         return self._action_spaces[agent]
@@ -70,12 +77,32 @@ class ScalableMultiTopologyNuelEnv(AECEnv):
         self.step_count = 0
 
         self.layout = {}
-        if self.topology == "triangle":           #Toplogy option choice 
-            self._build_triangle_layout(num_agents)
-        else:
-            self._build_square_layout(num_agents)
 
+
+        if self.topology == "square":
+            self.topo_env = Square_Environment(agent_num=num_agents)
+            self.link_layout(num_agents)
+        elif self.topology == "tesselated_square":
+            self.topo_env = Tesselated_Square(agent_num=num_agents)
+            self.link_layout(num_agents)
+        elif self.topology == "wheel":
+            self.topo_env = Wheel_Env()
+            self.link_layout(num_agents)
+        
+
+
+    def link_layout(self, num_agents):
+        for i in range(num_agents):
+            agent_key = f"agent_{i}"
+            _, left_obj, right_obj = self.topo_env.get_neighbours(i)
+            
+            left_key = f"agent_{left_obj.agent_id}" if left_obj else None
+            right_key = f"agent_{right_obj.agent_id}" if right_obj else None
+            
+            self.layout[agent_key] = (left_key, right_key)
     
+
+
 
     #Returns the left and right opponent for each agent that is still
     def observe(self, agent):
@@ -145,20 +172,40 @@ class ScalableMultiTopologyNuelEnv(AECEnv):
 
         self.agent_selection = self._agent_selector.next()
         
-    def _build_triangle_layout(self, num_agents):
-        for i, agent in enumerate(self.agents):
-            left = self.agents[(i - 1) % num_agents]
-            right = self.agents[(i + 1) % num_agents]
-            self.layout[agent] = (left, right)
 
-    def _build_square_layout(self, num_agents):
-        for i, agent in enumerate(self.agents):
-            left = self.agents[(i - 1) % num_agents]
-            right = self.agents[(i + 1) % num_agents]
-            self.layout[agent] = (left, right)
                  
+
+#SharedReplayBuffer for all agents
+
+class ReplayBuffer:
+    def __init__(self, capacity, batch_size, seed=None):
+        self.memory = deque(maxlen=capacity)
+        self.batch_size = batch_size
+        self.rng = random.Random(seed)
         
+
+    def add_to_history(self, state, action, reward, next_state, done):
+        e = Experience(state, action, reward, next_state, done)
+        self.memory.append(e)
+
+    def sample_from_history(self):
+    
+        if len(self.memory) < self.batch_size:
+            raise ValueError("Not enough samples")
         
+        experiences = self.rng.sample(self.memory, self.batch_size)
+
+        states = torch.tensor(np.array([e.state for e in experiences]), dtype=torch.float32)
+        actions = torch.tensor(np.array([e.action for e in experiences]), dtype=torch.long)
+        rewards = torch.tensor(np.array([e.reward for e in experiences]), dtype=torch.float32)
+        next_states = torch.tensor(np.array([e.next_state for e in experiences]), dtype=torch.float32)
+        dones = torch.tensor(np.array([e.done for e in experiences], dtype=np.uint8), dtype=torch.float32)
+
+        return states, actions, rewards, next_states, dones
+
+    def __len__(self):
+        return len(self.memory)
+
 
 
 
@@ -178,7 +225,7 @@ class Deep_Q_Network(nn.Module):
 
 class Dynamic_Programming:
     def __init__(self,q_network):
-        self.gamma=0.99
+        self.gamma=0.95
         self.q_network= q_network if q_network is not None else Deep_Q_Network()
         self.action_names = {0: "Abstain", 1: "Target Left", 2: "Target Right"}
 
@@ -201,47 +248,70 @@ class Dynamic_Programming:
     
 
 class simulation:
-    def __init__(self, num_agents=6, topology="triangle",max_cycles=100,epsilon=0.3):
+    def __init__(self, num_agents, topology="triangle",max_cycles=1000,epsilon=0.1,batch_size=32):
         self.num_agents = num_agents
         self.topology = topology
         self.epsilon = epsilon
+        self.batch_size = batch_size
 
-        self.env = ScalableMultiTopologyNuelEnv(
+        self.env = NuelEnv(
             min_agents=1,
-            max_agents=num_agents
+            max_agents=num_agents,
         )
 
         self.q_net = Deep_Q_Network()
         self.dp_analyzer = Dynamic_Programming(self.q_net)
-        self.dp_history_logs = []
+        self.shared_buffer = ReplayBuffer(capacity=20000, batch_size=self.batch_size)
 
-    def run(self):
-        
-        self.env.reset(options={"num_agents": self.num_agents, "topology": self.topology})
+    def run(self,episodes=5):
+        for ep in range(episodes):
+            print(f"\n--- Starting Episode {ep + 1} ---")
+            self.env.reset(options={"num_agents": self.num_agents, "topology": self.topology})
 
-        for agent in self.env.agent_iter():
-            observation, reward, terminal, trunc, add_info = self.env.last()
-            action=None
+            last_obs = {}
+            last_action = {}
+            step_num = 0
 
-            if terminal or trunc:
+            for agent in self.env.agent_iter():
+                obs, reward, terminal, trunc, _ = self.env.last()
+                done = terminal or trunc
                 action = None
-            else:
-                dp_analysis = self.dp_analyzer.compute_dominant_strategy(observation, agent)
-                
-                active_count = sum(1 for a in self.env.agents if self.env.status[a])
-                dp_analysis["active_agents_count"] = active_count
-                self.dp_history_logs.append(dp_analysis)
 
-                print(f"[{agent}] Active: {active_count} | V(s): {dp_analysis['V_s']:.3f} | "
-                      f"Q-Vals: {dp_analysis['q_values']} | Dominant Strategy: {dp_analysis['dominant_strategy']}")
+                if agent in last_obs and agent in last_action:
+                    self.shared_buffer.add_to_history(
+                        state=last_obs[agent],
+                        action=last_action[agent],
+                        reward=reward,
+                        next_state=obs,
+                        done=float(done)
+                    )
 
-                if np.random.rand() < self.epsilon:
-                    action = self.env.action_space(agent).sample()
+                if done:
+                    action = None
                 else:
-                    action = int(np.argmax(list(dp_analysis["q_values"].values())))
+                    dp_analysis = self.dp_analyzer.compute_dominant_strategy(obs, agent)
 
-            self.env.step(action)
+                    if np.random.rand() < self.epsilon:
+                        action = self.env.action_space(agent).sample()
+                    else:
+                        action = int(np.argmax(list(dp_analysis["q_values"].values())))
+
+                    last_obs[agent] = obs
+                    last_action[agent] = action
+
+                    print(f"Step {step_num} | {agent} chosen action: {dp_analysis['dominant_strategy']} | Reward: {reward}")
+
+                self.env.step(action)
+                step_num += 1
+
+                if len(self.shared_buffer) >= self.batch_size:
+                    states, actions, rewards, next_states, dones = self.shared_buffer.sample_from_history()
+                    print(f"[Buffer Update] Sampled mini-batch of size {self.batch_size} (Buffer total: {len(self.shared_buffer)})")
+
+            print(f"Episode {ep + 1} finished. Remaining active agents: {len(self.env.agents)}")
+
+    
 
 
-sim = simulation(num_agents=6, topology="triangle")
+sim = simulation(num_agents=4, topology="square")
 sim.run()
